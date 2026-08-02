@@ -2,7 +2,7 @@
 
 让具备本地文件与终端能力的 AI 智能体，把一个用户明确授权的 Markdown 文件夹或 Obsidian Vault 自动构建为 Metadata-only 派生知识索引与离线 HTML 驾驶舱，并在用户再次提出更新要求时执行确定性的按需增量刷新。
 
-> 当前版本：`1.0.2`
+> 当前版本：`1.0.3`
 >
 > 许可：MIT-0
 >
@@ -28,10 +28,10 @@
 https://github.com/alexfengrui/manage-ai-knowledge-workbench-lite
 ```
 
-待 `v1.0.2` 标签创建并推送后，可直接检出固定版本：
+待 `v1.0.3` 标签创建并推送后，可直接检出固定版本：
 
 ```bash
-git clone --branch v1.0.2 --depth 1 \
+git clone --branch v1.0.3 --depth 1 \
   https://github.com/alexfengrui/manage-ai-knowledge-workbench-lite.git
 ```
 
@@ -45,11 +45,11 @@ git clone --branch v1.0.2 --depth 1 \
 https://github.com/alexfengrui/manage-ai-knowledge-workbench-lite
 ```
 
-待 `v1.0.2` 标签创建并推送后，正式发布建议固定选择该标签。审核通过后，也可以使用详情页实际生成的 `modelscope skills add`、`npx skills add` 或安装脚本命令；不要手工猜测开发者命名空间或安装地址。
+待 `v1.0.3` 标签创建并推送后，正式发布建议固定选择该标签。审核通过后，也可以使用详情页实际生成的 `modelscope skills add`、`npx skills add` 或安装脚本命令；不要手工猜测开发者命名空间或安装地址。
 
 ## 从 360 安全技能中心安装
 
-在 360 安全技能中心选择平台当前提供的 GitHub 导入入口；如果该入口尚未对账号开放，则待 `v1.0.2` 标签创建并推送后，下载该标签对应的源码包上传。审核发布后，以详情页给出的 `secure-skills` 安装命令和最终技能 slug 为准。
+在 360 安全技能中心选择平台当前提供的 GitHub 导入入口；如果该入口尚未对账号开放，则待 `v1.0.3` 标签创建并推送后，下载该标签对应的源码包上传。审核发布后，以详情页给出的 `secure-skills` 安装命令和最终技能 slug 为准。
 
 ## 运行前提
 
@@ -181,13 +181,30 @@ Lite 不包含：
 
 本仓库是公开 Lite 分发源。付费 Pro、SkillPay、支付服务和私有开发材料不属于本仓库。
 
-## 版本 1.0.2
+## 常见问题
 
-- 将 GitHub 分发源的包内、运行时和对外版本口径统一为 `1.0.2`；
-- 强化 AI 自主构建与按需增量更新；
-- 将 Python 探针扩展为 `python3` / `python` / Windows `py`；
-- 完善宿主前置条件、Metadata-only 隐私说明和安全卸载边界；
-- 提供适合 GitHub 固定标签导入的根目录结构。
+### 没有 Obsidian 能用吗？
+
+可以。普通 Markdown 模式具备 Lite 的完整基础闭环；Obsidian 只是可选的编辑和浏览界面。
+
+### 会改我的原笔记吗？
+
+默认不会。原始资料是只读事实源；知识层、状态和 HTML 写入保留目录。若遇到未知既有输出，Skill 会停止并请求处理决定。
+
+### 为什么没有自动安装 Python？
+
+安装软件、提权和修改 PATH 属于系统变更。Skill 会返回明确门禁，不会静默修改用户环境。
+
+### 技能包不完整怎么办？
+
+如果随包脚本缺失、不可读或无法启动，AI 必须停止并请用户重新安装同一已验证版本；不会从网络下载代码、临时编造替代脚本或改用未经验证的全局命令。
+
+## 版本 1.0.3
+
+- 补齐终端、授权文件读写、临时 loopback 与运行环境读取权限声明；
+- 新增明确的触发场景、Lite/Pro 边界和随包运行时失败关闭；
+- 在 Lite CLI 入口先验证 `validated_host`，不把操作系统、设备、用户或账号身份当作宿主版本；
+- 保持 Metadata-only、事实源只读、无外部正文上传、无后台常驻和 MIT-0 边界不变。
 
 ## 许可
 
@@ -204,7 +221,7 @@ Requirements:
 - one authorized workspace/source directory;
 - Obsidian is optional.
 
-After tag `v1.0.2` has been created and pushed, import this repository from a supported Skills platform pinned to that tag. Then ask your agent:
+After tag `v1.0.3` has been created and pushed, import this repository from a supported Skills platform pinned to that tag. Then ask your agent:
 
 ```text
 Use AI Knowledge Workbench Lite to build this folder into a local knowledge workbench and open the dashboard: <folder>
