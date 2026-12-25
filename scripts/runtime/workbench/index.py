@@ -8,6 +8,8 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
+from .scanner import contains_absolute_path
+
 
 def record_key(record: dict[str, Any]) -> tuple[str, str]:
     return str(record["source_id"]), str(record["path"])
@@ -24,6 +26,9 @@ def load_index(path: Path) -> list[dict[str, Any]]:
             payload = json.loads(line)
             if not isinstance(payload, dict) or "source_id" not in payload or "path" not in payload:
                 raise ValueError(f"Invalid index record at line {line_number}")
+            # Older indexes can still contain absolute link targets.
+            if contains_absolute_path(payload):
+                payload["sensitive"] = True
             records.append(payload)
     return records
 

@@ -24,7 +24,6 @@ from .config import (
     STATE_NAME,
     ConfigError,
     atomic_write_json,
-    default_config_path,
     is_within,
     load_config,
     load_json,
@@ -41,16 +40,6 @@ from .result import make_result
 
 VALID_MODES = {"auto", "markdown", "obsidian", "hybrid"}
 VALID_PRIVACY_MODES = {"metadata-only", "cloud-assisted", "local-model"}
-
-
-def _config_for_lookup(workspace: Path, requested: Path | None) -> Path:
-    workspace = normalized(workspace)
-    if requested is None:
-        return default_config_path(workspace)
-    requested = normalized(requested)
-    if not is_within(workspace, requested):
-        raise ConfigError("Config path must stay inside the selected workspace.")
-    return requested
 
 
 def _process_exists(pid: int) -> bool:
@@ -81,7 +70,7 @@ def _output_conflicts(workspace: Path, config_path: Path) -> list[str]:
     if config_path.exists():
         return []
     candidates = [paths["internal"], paths["knowledge"], paths["dashboard"]]
-    return [str(path) for path in candidates if path.exists()]
+    return [str(path) for path in candidates if path.exists() or path.is_symlink()]
 
 
 def initialize(
@@ -285,7 +274,7 @@ def initialize(
 def status(*, workspace: Path, requested_config: Path | None) -> tuple[dict[str, Any], int]:
     workspace = normalized(workspace)
     try:
-        config_path = _config_for_lookup(workspace, requested_config)
+        config_path = resolve_config_path(workspace, requested_config)
     except ConfigError as exc:
         return make_result(status="error", code="UNSAFE_CONFIG_PATH", message=str(exc)), 1
     if not config_path.is_file():
@@ -462,7 +451,7 @@ def uninstall(
 ) -> tuple[dict[str, Any], int]:
     workspace = normalized(workspace)
     try:
-        config_path = _config_for_lookup(workspace, requested_config)
+        config_path = resolve_config_path(workspace, requested_config)
     except ConfigError as exc:
         return make_result(status="error", code="UNSAFE_CONFIG_PATH", message=str(exc)), 1
     if not config_path.is_file():
@@ -598,7 +587,10 @@ def uninstall(
             removed.append(str(file_path))
 
     manifest_dirs = [workspace / value for value in manifest.get("generated_dirs", []) if isinstance(value, str)]
-    removable_dirs = [path for path in manifest_dirs if is_within(workspace, path)]
+    removable_dirs = [
+        path for path in manifest_dirs
+        if any(is_within(root, path) for root in (internal, knowledge, dashboard))
+    ]
     # Reports can be created after initialization and are not guaranteed to be
     # present in the original install manifest. Remove only empty, owned
     # runtime directories; rmdir intentionally fails closed if an unknown file

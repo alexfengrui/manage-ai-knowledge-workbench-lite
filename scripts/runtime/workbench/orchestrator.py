@@ -296,7 +296,7 @@ def run_auto(
             sources = configured_sources
         except (ConfigError, OSError, KeyError, TypeError) as exc:
             cause = make_result(status="error", code="INVALID_RUNTIME_STATE", message=str(exc))
-            return _fail(stage="DISCOVER", cause=cause, stages=stages, artifacts=artifacts, config=config)
+            return _fail(stage="DISCOVER", cause=cause, stages=stages, artifacts=artifacts, config=None)
 
     def execute(stage: str, operation: Callable[[], tuple[dict[str, Any], int]]) -> bool | tuple[dict[str, Any], int]:
         if stage_hook:

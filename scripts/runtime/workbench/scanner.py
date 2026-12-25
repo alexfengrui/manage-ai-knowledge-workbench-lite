@@ -79,6 +79,21 @@ def _contains_secret_pattern(record: dict[str, Any]) -> bool:
     return any(pattern.search(material) for pattern in SECRET_PATTERNS)
 
 
+def contains_absolute_path(record: dict[str, Any]) -> bool:
+    """Keep host paths in free-form metadata out of derived views."""
+    fields = [
+        record.get("title"),
+        *record.get("tags", []),
+        *record.get("properties", {}).values(),
+        *(record.get("progress") or {}).values(),
+        *(link["target"] for link in record.get("links", [])),
+    ]
+    return any(
+        re.search(r"(?:^|[\s='\"(])(?:[A-Za-z]:[\\/]|\\\\|/[^\s/][^\s]*/)", str(value))
+        for value in fields
+    )
+
+
 def scan_config(
     config: dict[str, Any],
     max_file_bytes: int | None = None,
@@ -178,6 +193,9 @@ def scan_config(
                 record["sensitivity"] = sensitivity
                 secret_pattern_detected = _contains_secret_pattern(record)
                 record["secret_pattern_detected"] = secret_pattern_detected
-                record["sensitive"] = sensitivity in SENSITIVE_LEVELS or not sensitivity or secret_pattern_detected
+                record["sensitive"] = (
+                    sensitivity in SENSITIVE_LEVELS or not sensitivity
+                    or secret_pattern_detected or contains_absolute_path(record)
+                )
                 records.append(record)
-    return sorted(records, key=lambda row: (row["source_id"], row["path"].casefold()))
+    return sorted(records, key=lambda row: (row["source_id"], row["path"].casefold(), row["path"]))
