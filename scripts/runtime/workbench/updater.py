@@ -77,7 +77,6 @@ def incremental_update(
                 },
             ), 0
 
-        write_index(index_path, records)
         validation = validate_records(records)
         pages = build_knowledge_pages(config=config, records=records, validation=validation)
         internal = normalized(config["paths"]["internal"])
@@ -119,6 +118,8 @@ def incremental_update(
                 "generated_files_rewritten": len(generated),
             },
         )
+        # Keep the previous comparison baseline until all outputs succeeded.
+        write_index(index_path, records)
     except ScanLimitExceeded as exc:
         return make_result(
             status="needs_user_input",

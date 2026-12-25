@@ -60,9 +60,26 @@ def default_config_path(workspace: Path) -> Path:
 def resolve_config_path(workspace: Path, requested: Path | None) -> Path:
     workspace = normalized(workspace)
     path = normalized(requested) if requested else default_config_path(workspace)
-    if not is_within(workspace, path):
-        raise ConfigError("Config path must stay inside the selected workspace.")
+    internal = workspace / INTERNAL_DIR
+    if internal.is_symlink() or internal not in path.parents:
+        raise ConfigError("Config path must stay inside .ai-workbench.")
     return path
+
+
+def _check_managed_tree(root: Path) -> None:
+    """Reject redirected destinations before any stage reads or writes state."""
+    if root.is_symlink():
+        raise ConfigError(f"Managed directory cannot be a symlink: {root}")
+    if not root.exists():
+        return
+    try:
+        for child in root.iterdir():
+            if child.is_symlink():
+                raise ConfigError(f"Managed path cannot be a symlink: {child}")
+            if child.is_dir():
+                _check_managed_tree(child)
+    except OSError as exc:
+        raise ConfigError(f"Cannot inspect managed directory: {root}") from exc
 
 
 def reserved_paths(workspace: Path) -> dict[str, Path]:
@@ -111,6 +128,9 @@ def load_json(path: Path) -> dict[str, Any]:
 
 
 def load_config(path: Path, *, expected_workspace: Path | None = None) -> dict[str, Any]:
+    if expected_workspace is not None:
+        resolve_config_path(expected_workspace, path)
+        _check_managed_tree(normalized(expected_workspace) / INTERNAL_DIR)
     payload = load_json(path)
     if payload.get("product") != PRODUCT_ID:
         raise ConfigError("Config product identifier is missing or incorrect.")
@@ -120,6 +140,8 @@ def load_config(path: Path, *, expected_workspace: Path | None = None) -> dict[s
     missing = [key for key in required if key not in payload]
     if missing:
         raise ConfigError(f"Config is missing required keys: {', '.join(missing)}")
+    if not isinstance(payload["workspace"], str) or not isinstance(payload["sources"], list):
+        raise ConfigError("Config requires a workspace path and a list of sources.")
     workspace = normalized(payload["workspace"])
     if expected_workspace is not None and workspace != normalized(expected_workspace):
         raise ConfigError("Config workspace does not match the selected workspace.")
@@ -129,9 +151,20 @@ def load_config(path: Path, *, expected_workspace: Path | None = None) -> dict[s
     missing_paths = [key for key in ("internal", "knowledge", "dashboard") if key not in paths]
     if missing_paths:
         raise ConfigError(f"Config is missing required paths: {', '.join(missing_paths)}")
+    reserved = reserved_paths(workspace)
     for key in ("internal", "knowledge", "dashboard"):
-        if not is_within(workspace, normalized(paths[key])):
-            raise ConfigError(f"Configured {key} path must stay inside the selected workspace.")
+        if not isinstance(paths[key], str) or Path(paths[key]) != reserved[key]:
+            raise ConfigError(f"Configured {key} path must match its reserved directory.")
+        if key != "internal":
+            _check_managed_tree(reserved[key])
+    if payload["privacy_mode"] != "metadata-only" or payload.get("model_transport", "none") != "none":
+        raise ConfigError("Lite requires metadata-only privacy and no model transport.")
+    for entry in payload["sources"]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("root"), str):
+            raise ConfigError("Each source must specify a root path.")
+        root = Path(entry["root"])
+        if normalized(root) != root:
+            raise ConfigError("Configured source no longer matches its original location.")
     return payload
 
 

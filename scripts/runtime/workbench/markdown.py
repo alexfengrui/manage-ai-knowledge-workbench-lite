@@ -61,7 +61,7 @@ def parse_frontmatter(lines: list[str]) -> tuple[dict[str, Any], int]:
                 properties[key] = values
                 index = cursor - 1
         index += 1
-    return properties, 0
+    return {}, 0
 
 
 def _as_tags(value: Any) -> list[str]:
@@ -79,10 +79,10 @@ def _clean_link(raw: str, kind: str) -> str | None:
     value = value.split("#", 1)[0].strip()
     if not value:
         return None
-    parsed = urlparse(value)
-    if parsed.scheme or value.startswith(("//", "mailto:")):
+    value = value.replace("\\", "/")
+    if value.startswith(("/", "~/")) or urlparse(value).scheme:
         return None
-    return value.replace("\\", "/")[:500]
+    return value[:500]
 
 
 def _progress(properties: dict[str, Any]) -> dict[str, Any] | None:

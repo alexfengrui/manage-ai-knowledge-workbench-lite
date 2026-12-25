@@ -124,7 +124,7 @@ def render_dashboard(*, config: dict[str, Any], data: dict[str, Any]) -> list[Pa
     css_path = assets / "styles.css"
     js_path = assets / "app.js"
     atomic_write_json(data_path, data)
-    embedded = json.dumps(data, ensure_ascii=False, sort_keys=True).replace("</", "<\\/")
+    embedded = json.dumps(data, ensure_ascii=False, sort_keys=True).replace("<", "\\u003c")
     html = INDEX_TEMPLATE.replace("__EMBEDDED_DATA__", embedded)
     atomic_write_text(index_path, html)
     atomic_write_text(css_path, STYLES_CSS)
