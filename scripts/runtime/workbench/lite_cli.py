@@ -15,7 +15,7 @@ import sys
 from .doctor import diagnose
 from .lifecycle import initialize, status, uninstall
 from .orchestrator import run_auto, validated_host_gate
-from .pipeline import build, render, scan, validate
+from .pipeline import build, lint, render, scan, validate
 from .result import render_result
 from .updater import incremental_update
 
@@ -55,6 +55,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--resume", action="store_true")
     run.add_argument("--validated-host")
 
+    lint_parser = sub.add_parser("lint", parents=[common], help="Check current visible notes read-only.")
+    lint_parser.add_argument("--check", action="store_true", help="Exit 1 on lint findings.")
     sub.add_parser("scan", parents=[common])
     sub.add_parser("build", parents=[common])
     sub.add_parser("validate", parents=[common])
@@ -107,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
                 resume=args.resume,
                 validated_host=args.validated_host,
             )
+    elif args.command == "lint":
+        payload, exit_code = lint(workspace=workspace, requested_config=args.config, check=args.check)
     elif args.command == "scan":
         payload, exit_code = scan(workspace=workspace, requested_config=args.config)
     elif args.command == "build":

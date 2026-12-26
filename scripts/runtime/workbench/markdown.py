@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import hashlib
+from pathlib import Path, PurePosixPath
 import re
 from typing import Any
-from urllib.parse import urlparse
+import unicodedata
+from urllib.parse import unquote
 
 
-WIKILINK_RE = re.compile(r"!?\[\[([^\]]+)\]\]")
-MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
+WIKILINK_RE = re.compile(r"(?<!\\)!?\[\[([^\[\]\n]+)\]\]")
+MARKDOWN_LINK_RE = re.compile(
+    r"(?<![!\\])\[[^\[\]\n]*\]\([ \t]*(<[^>\n]+>|(?:[^()\s]|\([^()\n]*\))+)"
+    r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*\)"""
+)
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 INLINE_TAG_RE = re.compile(r"(?<![\w/])#([\w\-\u4e00-\u9fff/]+)")
 MILESTONE_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s+complete", re.IGNORECASE)
 ALLOWED_SENSITIVITY = {"public", "internal", "confidential", "restricted", "private"}
@@ -72,15 +78,38 @@ def _as_tags(value: Any) -> list[str]:
     return [part.strip() for part in str(value).split(",") if part.strip()]
 
 
+def _prose(lines: list[str]) -> list[str]:
+    result = []
+    fence = ""
+    for line in lines:
+        marker = FENCE_RE.match(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        elif marker:
+            fence = marker[1]
+        else:
+            result.append(re.sub(r"(`+)[^`\n]*\1", "", line))
+    return result
+
+
+def _slug_digest(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    slug = re.sub(r"[\W_]+", "-", normalized).strip("-")
+    return hashlib.sha256(slug.encode()).hexdigest() if slug else ""
+
+
 def _clean_link(raw: str, kind: str) -> str | None:
     value = raw.strip().strip("<>")
     if kind == "wikilink":
         value = value.split("|", 1)[0]
-    value = value.split("#", 1)[0].strip()
-    if not value:
+    value = unquote(re.split(r"[?#]", value, maxsplit=1)[0]).strip()
+    if not value or not value.isprintable():
         return None
     value = value.replace("\\", "/")
-    if value.startswith(("/", "~/")) or urlparse(value).scheme:
+    if value.startswith(("/", "~/")) or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", value):
+        return None
+    if PurePosixPath(value).suffix.lower() not in ("", ".md"):
         return None
     return value[:500]
 
@@ -123,18 +152,20 @@ def parse_markdown(path: Path, content_access: str = "local-parse") -> dict[str,
     lines = text.splitlines()
     properties, body_start = parse_frontmatter(lines)
     parse_body = content_access == "local-parse"
+    prose = _prose(lines[body_start:]) if parse_body else []
     title = str(properties.get("title", "")).strip()
     if not title and parse_body:
-        for line in lines[body_start:]:
+        for line in prose:
             if line.startswith("# "):
                 title = line[2:].strip()
                 break
     title = title or path.stem
     tags = set(_as_tags(properties.get("tags")))
+    has_frontmatter_tags = bool(tags)
     links: list[dict[str, str]] = []
     if parse_body:
-        body = "\n".join(lines[body_start:])
-        tags.update(INLINE_TAG_RE.findall(body))
+        body = "\n".join(prose)
+        tags.update(INLINE_TAG_RE.findall(MARKDOWN_LINK_RE.sub("", WIKILINK_RE.sub("", body))))
         for raw in WIKILINK_RE.findall(body):
             target = _clean_link(raw, "wikilink")
             if target:
@@ -163,6 +194,8 @@ def parse_markdown(path: Path, content_access: str = "local-parse") -> dict[str,
     safe_properties["sensitivity"] = sensitivity
     return {
         "title": title[:300],
+        "slug_digest": _slug_digest(str(properties.get("slug", "")).strip() or path.stem),
+        "has_frontmatter_tags": has_frontmatter_tags,
         "properties": safe_properties,
         "tags": sorted(tag[:100] for tag in tags if tag),
         "links": links,

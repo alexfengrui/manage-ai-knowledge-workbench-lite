@@ -156,12 +156,14 @@ h1 { margin: 0; font-size: clamp(30px, 3vw, 42px); line-height: 1.05; letter-spa
 .meta-strip { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .meta-pill { padding: 7px 10px; border: 1px solid rgba(83, 120, 188, .28); border-radius: 10px; background: rgba(7, 24, 52, .68); color: #90a4c8; font-size: 10px; }
 .meta-pill strong { margin-left: 5px; color: #e7f2ff; font-weight: 700; }
-.toolbar { position: relative; margin-bottom: 15px; }
-.toolbar::before { content: "⌕"; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--neon-cyan); font-size: 18px; }
-.toolbar input {
-  width: 100%;
-  height: 44px;
-  padding: 0 16px 0 45px;
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.toolbar input { flex: 2 1 210px; }
+.toolbar select { flex: 1 1 115px; font: inherit; color-scheme: dark; }
+.toolbar input, .toolbar select {
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 13px;
   border: 1px solid rgba(77, 124, 204, .3);
   border-radius: 13px;
   outline: none;
@@ -169,7 +171,15 @@ h1 { margin: 0; font-size: clamp(30px, 3vw, 42px); line-height: 1.05; letter-spa
   background: rgba(7, 24, 51, .72);
   box-shadow: inset 0 0 20px rgba(35, 95, 194, .05);
 }
-.toolbar input::placeholder { color: #64789d; }
+.toolbar input::placeholder { color: #9eb3d5; }
+.toolbar select:focus-visible, summary:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: -2px; }
+#records, #broken-links { max-height: 260px; overflow: auto; padding-right: 4px; }
+#records summary { cursor: pointer; }
+#records details[open] summary { border-color: var(--neon-cyan); }
+#records .row strong, #broken-links .row strong { font-size: 13px; }
+#records .row small, .record-detail { color: #a2b7d8; font-size: 12px; }
+.record-detail { padding: 10px; overflow-wrap: anywhere; }
+#broken-links .row-icon { color: var(--warn); width: auto; }
 .toolbar input:focus { border-color: var(--neon-cyan); box-shadow: 0 0 0 3px rgba(40, 220, 255, .08), 0 0 24px rgba(40, 144, 255, .12); }
 .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 13px; }
 .kpi,
@@ -357,6 +367,7 @@ APP_JS = r"""
   const renderRecords = (records) => {
     const root = byId("records");
     root.replaceChildren();
+    setText("result-count", records.length > 80 ? "前 80 / " + records.length : records.length);
     if (!records.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
@@ -365,7 +376,8 @@ APP_JS = r"""
       return;
     }
     records.slice(0, 80).forEach((record) => {
-      const row = document.createElement("div");
+      const details = document.createElement("details");
+      const row = document.createElement("summary");
       row.className = "row";
       const icon = document.createElement("span");
       icon.className = "row-icon";
@@ -375,9 +387,35 @@ APP_JS = r"""
       const title = document.createElement("strong");
       title.textContent = record.title;
       const meta = document.createElement("small");
-      meta.textContent = `${shortPath(record)} · ${record.type || record.kind} · ${record.sensitivity}`;
+      meta.textContent = `${shortPath(record)} · ${record.status || record.type || record.kind} · ${record.sensitivity}`;
       copy.append(title, meta);
       row.append(icon, copy);
+      const detail = document.createElement("div");
+      detail.className = "record-detail";
+      detail.textContent = [record.type || record.kind, record.updated_at, ...record.tags].join(" · ");
+      details.append(row, detail);
+      root.appendChild(details);
+    });
+  };
+
+  const renderHealth = () => {
+    const root = byId("broken-links");
+    const total = data.broken_links.reduce((sum, item) => sum + item.count, 0);
+    setText("broken-count", total);
+    if (!total) {
+      root.classList.add("empty");
+      root.textContent = "未发现失效链接";
+      return;
+    }
+    data.broken_links.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      const count = document.createElement("span");
+      count.className = "row-icon";
+      count.textContent = item.count;
+      const path = document.createElement("strong");
+      path.textContent = shortPath(item);
+      row.append(count, path);
       root.appendChild(row);
     });
   };
@@ -554,20 +592,70 @@ APP_JS = r"""
     root.appendChild(hint);
   };
 
-  renderRecords(data.records);
+  const search = byId("search");
+  const tag = byId("tag-filter");
+  const status = byId("status-filter");
+  const records = byId("records");
+  data.topics.forEach(({label}) => tag.add(new Option(label, label)));
+  const statuses = new Set(data.records.map((record) => record.status).filter(Boolean));
+  [...statuses].sort().forEach((value) => status.add(new Option(value, value)));
+
+  const searchable = data.records.map((record) =>
+    [record.title, record.path, record.type, record.status, ...record.tags].join(" ").toLowerCase()
+  );
+  const refresh = () => {
+    const query = search.value.trim().toLowerCase();
+    renderRecords(data.records.filter((record, index) =>
+      (!tag.value || record.tags.includes(tag.value)) &&
+      (!status.value || record.status === status.value) &&
+      searchable[index].includes(query)
+    ));
+    records.scrollTop = 0;
+  };
+  search.addEventListener("input", refresh);
+  tag.addEventListener("change", refresh);
+  status.addEventListener("change", refresh);
+
+  document.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key;
+    if (key === "/" && !event.target.closest("input, select, textarea")) {
+      event.preventDefault();
+      search.focus();
+      search.select();
+      return;
+    }
+    if (event.target !== search && !records.contains(event.target)) return;
+    if (key === "Escape") {
+      event.preventDefault();
+      search.value = "";
+      refresh();
+      search.focus();
+      return;
+    }
+    if (key === "Enter" && event.target === search) {
+      event.preventDefault();
+      const first = records.querySelector("summary");
+      if (first) {
+        first.focus();
+        first.parentElement.open = true;
+      }
+      return;
+    }
+    if (key !== "ArrowDown" && key !== "ArrowUp") return;
+    event.preventDefault();
+    const rows = [...records.querySelectorAll("summary")];
+    const index = rows.indexOf(event.target);
+    const next = key === "ArrowDown" ? rows[index + 1] : rows[index < 0 ? rows.length - 1 : index - 1];
+    (next || search).focus();
+  });
+
+  refresh();
+  renderHealth();
   renderTopics();
   renderProjects();
   renderRecent();
   renderGraph();
-
-  byId("search").addEventListener("input", (event) => {
-    const query = event.target.value.trim().toLocaleLowerCase();
-    const filtered = !query ? data.records : data.records.filter((record) => {
-      const haystack = [record.title, record.path, record.type, ...(record.tags || [])].join(" ").toLocaleLowerCase();
-      return haystack.includes(query);
-    });
-    renderRecords(filtered);
-  });
 })();
 """.strip() + "\n"
 
@@ -577,7 +665,7 @@ INDEX_TEMPLATE = r"""<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>AI 自动知识工作台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assets/styles.css">
@@ -621,8 +709,6 @@ INDEX_TEMPLATE = r"""<!doctype html>
         </div>
       </header>
 
-      <div class="toolbar"><input id="search" type="search" placeholder="搜索标题、相对路径、类型或标签" aria-label="搜索可见记录"></div>
-
       <section id="overview" class="kpis" aria-label="工作台总览">
         <article class="kpi"><span class="kpi-icon">◫</span><div><span>源记录</span><strong id="source-count">0</strong><small>受控扫描</small></div></article>
         <article class="kpi"><span class="kpi-icon">◎</span><div><span>可见记录</span><strong id="visible-count">0</strong><small>派生视图</small></div></article>
@@ -632,6 +718,27 @@ INDEX_TEMPLATE = r"""<!doctype html>
       </section>
 
       <section class="dashboard-grid">
+        <article id="record-center" class="glass-panel span-8">
+          <div class="panel-heading">
+            <div><h2>可见记录</h2><p class="panel-sub" id="search-help">/ 搜索 · ↑ ↓ 浏览 · Enter 展开 · Esc 清空搜索</p></div>
+            <span class="panel-kicker" role="status">匹配 <span id="result-count"></span></span>
+          </div>
+          <div class="toolbar">
+            <input id="search" type="search" placeholder="搜索标题、路径、类型或标签" aria-label="搜索可见记录" aria-controls="records" aria-describedby="search-help" aria-keyshortcuts="/">
+            <select id="tag-filter" aria-label="标签" aria-controls="records"><option value="">全部标签</option></select>
+            <select id="status-filter" aria-label="状态" aria-controls="records"><option value="">全部状态</option></select>
+          </div>
+          <div id="records" class="list"></div>
+        </article>
+
+        <article id="link-health" class="glass-panel span-4">
+          <div class="panel-heading">
+            <div><h2>失效链接</h2><p class="panel-sub">按全部可见笔记统计</p></div>
+            <span class="panel-kicker" id="broken-count"></span>
+          </div>
+          <div id="broken-links" class="list"></div>
+        </article>
+
         <article id="knowledge-graph" class="glass-panel graph-panel span-8">
           <div class="panel-heading"><div><h2>AI 知识星图</h2><p class="panel-sub">可见记录与已解析显式关系</p></div><span class="panel-kicker">LOCAL GRAPH</span></div>
           <div id="graph" class="graph"></div>
@@ -647,14 +754,9 @@ INDEX_TEMPLATE = r"""<!doctype html>
           <div id="recent" class="list"></div>
         </article>
 
-        <article id="topic-library" class="glass-panel span-3">
+        <article id="topic-library" class="glass-panel span-7">
           <div class="panel-heading"><div><h2>知识主题</h2><p class="panel-sub">按可见记录标签聚合</p></div><span class="panel-kicker">TOPICS</span></div>
           <div id="topics" class="chips"></div>
-        </article>
-
-        <article id="record-center" class="glass-panel span-4">
-          <div class="panel-heading"><div><h2>可见记录</h2><p class="panel-sub">最多 80 条，可通过搜索过滤</p></div><span class="panel-kicker">RECORDS</span></div>
-          <div id="records" class="list"></div>
         </article>
 
         <article id="privacy-boundary" class="glass-panel span-12">
