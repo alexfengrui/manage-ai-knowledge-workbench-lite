@@ -23,7 +23,7 @@ from .renderer import dashboard_data, render_dashboard, validate_dashboard_files
 from .result import make_result
 from .scanner import ScanCancelled, ScanLimitExceeded, scan_config
 from .server import serve as serve_dashboard
-from .validator import markdown_report, validate_records
+from .validator import lint_records, markdown_report, validate_records
 
 
 def _runtime(workspace: Path, requested_config: Path | None) -> tuple[dict[str, Any], Path]:
@@ -72,6 +72,30 @@ def _scan(config: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any],
     write_index(index_path, records)
     register_generated_files(config, [index_path])
     return records, changes, index_path
+
+
+def lint(*, workspace: Path, requested_config: Path | None, check: bool) -> tuple[dict[str, Any], int]:
+    try:
+        config, _ = _runtime(workspace, requested_config)
+        if not config["sources"] or any(not Path(item["root"]).is_dir() for item in config["sources"]):
+            raise ConfigError("Unavailable source")
+        report = lint_records(scan_config(config))
+    except ScanLimitExceeded:
+        return make_result(
+            status="needs_user_input", code="SCAN_FILE_LIMIT", message="Scan file limit exceeded.",
+            needs_user_input=[{"gate": "scan_scope", "requested_action": "reduce_scope_or_raise_limit"}],
+        ), 3
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return make_result(
+            status="error", code="LINT_FAILED", message="Unable to lint the configured workspace.",
+        ), 1
+    failed = check and report["summary"]["issues_total"] > 0
+    return make_result(
+        status="error" if failed else "ok",
+        code="LINT_CHECK_FAILED" if failed else "LINT_OK",
+        message="Metadata lint found issues." if failed else "Metadata lint completed.",
+        data=report,
+    ), int(failed)
 
 
 def scan(*, workspace: Path, requested_config: Path | None) -> tuple[dict[str, Any], int]:

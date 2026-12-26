@@ -10,6 +10,7 @@ from typing import Any
 
 from .builder import atomic_write_text, visible_records
 from .config import atomic_write_json, normalized, now_iso
+from .validator import broken_link_counts
 from .dashboard_assets import APP_JS, INDEX_TEMPLATE, STYLES_CSS
 
 
@@ -36,6 +37,7 @@ def dashboard_data(
             "title": str(record.get("title", record["name"]))[:300],
             "kind": str(record["kind"]),
             "type": str(record.get("properties", {}).get("type", ""))[:80],
+            "status": str(record.get("properties", {}).get("status", ""))[:80].strip(),
             "tags": [str(tag)[:100] for tag in record.get("tags", [])],
             "sensitivity": str(record.get("sensitivity", "unknown")),
             "updated_at": _updated_at(record),
@@ -107,6 +109,10 @@ def dashboard_data(
         "recent_changes": recent,
         "relations": relations,
         "lint": validation["summary"],
+        "broken_links": [
+            item for item in broken_link_counts(validation)
+            if (item["source_id"], item["path"]) in visible_keys
+        ],
         "boundaries": {
             "source_files_read_only": True,
             "derived_view": True,

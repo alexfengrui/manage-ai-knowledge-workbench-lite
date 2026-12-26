@@ -26,7 +26,7 @@ class Package(unittest.TestCase):
         commands = next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(set(commands), {
             "doctor", "init", "run", "scan", "build", "validate", "render", "update",
-            "status", "uninstall",
+            "status", "uninstall", "lint",
         })
         options = commands["update"]._option_string_actions
         self.assertNotIn("--validated-host", options)

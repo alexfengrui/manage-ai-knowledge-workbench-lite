@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import posixpath
 from pathlib import PurePosixPath
 from typing import Any
+
+from .builder import visible_records
 
 
 def _indexes(records: list[dict[str, Any]]) -> dict[str, dict[Any, list[tuple[str, str]]]]:
@@ -30,17 +33,20 @@ def _resolve_link(
     source_id = str(record["source_id"])
     source_path = PurePosixPath(str(record["path"]))
     raw = str(link["target"]).replace("\\", "/")
-    candidates: list[tuple[str, str]] = []
-    if link["kind"] == "markdown" or "/" in raw:
-        normalized_target = posixpath.normpath(str(source_path.parent / raw))
-        candidates.extend(indexes["by_rel"].get((source_id, normalized_target.casefold()), []))
-        without_suffix = str(PurePosixPath(normalized_target).with_suffix(""))
-        candidates.extend(indexes["by_no_suffix"].get((source_id, without_suffix.casefold()), []))
-    if not candidates:
-        target_path = PurePosixPath(raw)
-        candidates.extend(indexes["by_stem"].get((source_id, target_path.stem.casefold()), []))
-    unique = sorted(set(candidates))
-    return unique
+    if link["kind"] == "wikilink" and "/" not in raw:
+        stem = raw[:-3] if raw.lower().endswith(".md") else raw
+        return sorted(indexes["by_stem"].get((source_id, stem.casefold()), []))
+
+    # A qualified path must never fall back to an unrelated basename.
+    paths = [str(source_path.parent / raw)]
+    if link["kind"] == "wikilink" and not raw.startswith(("./", "../")):
+        paths.insert(0, raw)
+    index = indexes["by_rel" if raw.lower().endswith(".md") else "by_no_suffix"]
+    for path in paths:
+        key = (source_id, posixpath.normpath(path).casefold())
+        if key in index:
+            return sorted(index[key])
+    return []
 
 
 def validate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -84,8 +90,8 @@ def validate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
                         "to": target[1],
                     }
                 )
-                connected.add(source_key)
-                connected.add(target)
+                if source_key != target:
+                    connected.update((source_key, target))
 
     titles: dict[str, list[dict[str, str]]] = {}
     for record in markdown_records:
@@ -152,6 +158,48 @@ def validate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
         "non_destructive": True,
     }
     return result
+
+
+def broken_link_counts(validation: dict[str, Any]) -> list[dict[str, Any]]:
+    counts = Counter((item["source_id"], item["path"]) for item in validation["broken_links"])
+    return [
+        {"source_id": source_id, "path": path, "count": count}
+        for (source_id, path), count in sorted(counts.items())
+    ]
+
+
+def lint_records(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Project only relative source references, never targets or free-form metadata."""
+    notes = sorted(
+        (row for row in visible_records(records) if row["kind"] == "markdown"),
+        key=lambda row: (row["source_id"], row["path"]),
+    )
+    validation = validate_records(notes)
+
+    def reference(row: dict[str, Any]) -> dict[str, str]:
+        return {"source_id": row["source_id"], "path": row["path"]}
+
+    slugs: dict[str, list[dict[str, str]]] = {}
+    for note in notes:
+        if note.get("slug_digest"):
+            slugs.setdefault(note["slug_digest"], []).append(reference(note))
+    findings = {
+        "broken_links": broken_link_counts(validation),
+        "orphan_notes": validation["orphan_notes"],
+        "duplicate_titles": [
+            [reference(row) for row in group] for group in validation["duplicate_titles"]
+        ],
+        "duplicate_slugs": [group for group in slugs.values() if len(group) > 1],
+        "missing_frontmatter_tags": [
+            reference(note) for note in notes if not note.get("has_frontmatter_tags")
+        ],
+    }
+    counts = {rule: len(items) for rule, items in findings.items()}
+    counts["broken_links"] = len(validation["broken_links"])
+    return {
+        "summary": {"notes_checked": len(notes), "issues_total": sum(counts.values()), **counts},
+        **findings,
+    }
 
 
 def markdown_report(result: dict[str, Any]) -> str:
